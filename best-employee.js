@@ -7,9 +7,9 @@
   const SHORT = MONTHS.map(month => month.slice(0, 3));
   const HEADERS = ["SL", "Criteria", "Employee ID", "Employee Name", "Designation", "Department", "Score %", "Final Amount"];
   const CRITERIA = [
-    ["Best OM", "District wise"], ["Best ICMO", "Division Wise"], ["Best BSM", "Division Wise"],
+    ["Best OM", "District wise"], ["Best ICMO", ""], ["Best BSM", ""],
     ["Employee of the month", "Zonal Wise"], ["Best Zonal Operations", "Region Wise"],
-    ["Best Zonal ICMO", "Division Wise"], ["Best Stock Gap Reduce Outlet", "Division Wise"],
+    ["Best Zonal ICMO", ""], ["Best Stock Gap Reduce Outlet", ""],
     ["Best Wastage Reduce Outlet", "Division Wise"], ["Best Merchandising Outlet (Display)", "Division Wise"],
     ["Best RHO of the month", "National"], ["Best Divisional ICMO of the month", "National"],
   ];
@@ -271,11 +271,47 @@
     }
     x = 36.1;
     ["Total", money(data.records.length), money(data.total), ""].forEach((value, index) => { cell(context, value, x, y, widths[index], 16, { size: 10.2, bold: true, align: "center", family: "approval", padding: 1 }); x += widths[index]; });
-    y += 30.5;
-    y = paragraph(context, [{ text: "Note:", bold: true }, { text: " Employee QTY & Total Amount may vary due to expansion/closure of outlets monthly." }], { y, justify: false }) + 13.8;
-    y = paragraph(context, [{ text: `Total ${SHORT[period.month]}-${String(period.year).slice(2)} Amount: BDT ${money(data.total)}`, bold: true }, { text: ` (${amountWords(data.total)})` }], { y, justify: false }) + 13.8;
+    y += 24;
+    const notes = [
+      "Employee QTY & Total Amount may vary due to expansion/closure of outlets monthly.",
+      "Measure Criteria and Metric Weights of the Annexure may be changed at any time as per Management decision. In such cases, only the relevant section of the respective Employee Criteria will be included in the monthly incentive approval signing sheet, and no further approval for amendment will be required.",
+      "For Best Stock Gap Reduce Outlet, Best Wastage Reduce Outlet and Best Merchandising Outlet (Display), the respective department will nominate a concerned person to collect and distribute the award amount. The nominated person, as well as the award recipients, may be any employee the department considers responsible.",
+    ];
+    write(context, "Note:", 36.1, y, 10, true);
+    notes.forEach((note, index) => {
+      write(context, `${index + 1}.`, 63, y, 10);
+      y = paragraph(context, [{ text: note }], { x: 75, y, width: 484.1, size: 10, leading: 11.2 }) + 1.5;
+    });
+    y += 2.5;
+    y = paragraph(context, [{ text: `Total ${SHORT[period.month]}-${String(period.year).slice(2)} Amount: BDT ${money(data.total)}`, bold: true }, { text: ` (${amountWords(data.total)})` }], { y, justify: false }) + 6;
     y = paragraph(context, [{ text: "Outlet Operating Procedure:", bold: true }], { y, justify: false });
     paragraph(context, [{ text: `To ensure transparency & fairness there are there are some KPI’s has been set for this Award program which attached in annexure page - 3 to ${totalPages}.` }], { y });
+  }
+
+  function eligibilityCriteria(context) {
+    white(context, 35, 122, 527, 130);
+    write(context, "Eligibility Criteria:", 36.1, 130.5, 12, true);
+    const widths = [168, 183, 173];
+    const rows = [
+      ["Performance Slab (%)", "Incentive Eligibility", "Performance Multiplier"],
+      ["0% to <80%", "0% of Target Incentive", "0%"],
+      ["=80%", "80% of Target Incentive", "80%"],
+      [">80% to ≤85%", "85% of Target Incentive", "85%"],
+      [">85% to ≤90%", "90% of Target Incentive", "90%"],
+      [">90%", "100% of Target Incentive", "100%"],
+    ];
+    let y = 151;
+    rows.forEach((row, index) => {
+      const height = index === 0 ? 17 : 15.8;
+      let x = 36.1;
+      row.forEach((value, column) => {
+        cell(context, value, x, y, widths[column], height, {
+          size: 10.5, bold: index === 0, align: column === 2 || index === 0 ? "center" : "left",
+        });
+        x += widths[column];
+      });
+      y += height;
+    });
   }
 
   function employeeSignatories(context, signatures) {
@@ -289,7 +325,7 @@
     };
     const first = [
       ["Prepared by", "Md. Aftab Ul Islam", "Sr. Executive,\nOperations"], ["Checked by", "Saiful Alam Rasel", "Assistant Director,\nOperations"],
-      ["Reviewed by", "Rumana Jahan", "Head of HR"], ["Recommended by", "Abu Naser", "Director, Operations"],
+      ["Reviewed by", "Rumana Jahan", "Head of HR"], ["Recommended by", "Abu Naser", "Chief Business Officer"],
     ];
     const firstRowX = (A4[0] - 518) / 2, firstRowTop = 426, columnStep = 135, signingGap = 55;
     first.forEach((person, i) => draw(person, firstRowX + columnStep * i, firstRowTop, signingGap));
@@ -321,6 +357,7 @@
     footer(first.context, 1, totalPages);
     const second = tools.createPdfCanvas(); second.context.drawImage(images.second, 0, 0, ...A4);
     header(second.context, images.first, approval, totalPages);
+    eligibilityCriteria(second.context);
     white(second.context, 35, 252, 527, 89);
     paragraph(second.context, [{ text: "The approved incentive amounts shall be disbursed among the eligible employees listed in Annexure including the associate team for" }, { text: ` ${MONTHS[period.month]} -${period.year}`, bold: true }, { text: ", through name-wise Bank/MFS transfers. This incentive disbursement is a recognition of the commendable efforts, dedication, and operational commitment demonstrated by the teams in expanding Shwapno’s retail network during the stated period despite challenging conditions. Management sincerely appreciates their valuable contribution and encourages continued performance excellence in the upcoming quarters." }], { y: 256 });
     white(second.context, 35, 349, 527, 40);
