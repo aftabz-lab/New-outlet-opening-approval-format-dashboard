@@ -526,7 +526,7 @@
           accountCell(c, index === 9 ? "Total" : index === 10 ? money(total) : "", left, y, width, 10.8, { bold: true, shade: true, align: index === 10 ? "right" : "left" });
           left += width;
         });
-        const people = [["Prepared by:", "Md. Aftab Ul Islam", "Sr. Executive, Operations"], ["Recommended by:", "Abu Naser", "Chief Business Officer"], ["Reviewed by:", "Rumana Jahan", "Head of HR"]];
+        const people = [["Prepared by:", "Md. Aftab Ul Islam", "Sr. Executive, Operations"], ["Approved by:", "Rumana Jahan", "Head of HR"], ["Recommended by:", "Abu Naser", "Chief Business Officer"]];
         people.forEach((person, index) => {
           const center = ACCOUNT_PAGE[0] * (index * 2 + 1) / 6;
           write(c, person[0], center - 120, y + 24.8, 9, true, ACCOUNT_FONT, "center", 240);
