@@ -22,6 +22,15 @@
     source: ["Source File(s)", "Source File", "Source Files"],
     period: ["Reporting Month", "Award Month", "Month", "Reporting Period"],
   };
+  const ACCOUNT_ALIASES = {
+    serial: ["SL", "S/L", "Serial", "Serial No", "Serial Number"],
+    rho: ["RHO", "RHO Name", "Regional Head", "Regional Head Name"],
+    zonal: ["Zonal", "Zonal HR Name", "Zonal Name", "Zonal Manager"],
+    outlet: ["Outlet", "Outlet Code", "Store Code", "Shop Code"],
+    holder: ["A/C Holder Name", "Account Holder Name", "AC Holder Name", "Account Name", "Bank Account Name", "Beneficiary Name"],
+    number: ["A/C Number", "Account Number", "Bank Account Number", "Account No", "A/C No", "AC Number"],
+    bank: ["Bank", "Bank Name", "Account Bank", "Bank / MFS", "Bank/MFS"],
+  };
   const $ = id => document.getElementById(id);
   const ui = Object.fromEntries(["FileInput", "SelectFileButton", "GenerateButton", "DropZone", "FileName", "FileChip", "Status", "Period", "SummaryMonth", "SummaryRecipients", "SummaryCriteria", "SummaryTotal", "ApprovalDate"].map(key => [key, $("employee" + key)]));
   const state = { data: null, busy: false, request: 0 };
@@ -119,7 +128,14 @@
   }
 
   function extractData(workbook, filename = "") {
-    const { sheet, indices, end } = locateHeaders(workbook);
+    const { sheet, indices, end, start, depth } = locateHeaders(workbook);
+    const accountIndices = {};
+    for (const [key, aliases] of Object.entries(ACCOUNT_ALIASES)) {
+      const allowed = new Set(aliases.map(headerKey));
+      for (const row of sheet.rows.slice(start, start + depth)) row.values.forEach((value, column) => {
+        if (allowed.has(headerKey(value))) accountIndices[key] = column;
+      });
+    }
     const canonical = new Map(CRITERIA.map(([name]) => [norm(name), name]));
     const records = [];
     for (const row of sheet.rows.slice(end + 1)) {
@@ -139,7 +155,8 @@
         designation: text(values[indices.designation]), department: text(values[indices.department]), score,
         scoreText: typeof rawScore === "string" && /%/.test(rawScore) ? money(score) : null,
         amount, source: indices.source === undefined ? "" : text(values[indices.source]),
-        period: indices.period === undefined ? "" : text(values[indices.period]), rowNumber: row.number });
+        period: indices.period === undefined ? "" : text(values[indices.period]), rowNumber: row.number,
+        account: Object.fromEntries(Object.entries(accountIndices).map(([key, column]) => [key, text(values[column])])) });
     }
     if (!records.length) throw new Error("No employee records were found below the detected column headers.");
     const grouped = new Map();
@@ -152,6 +169,48 @@
     const groups = [...grouped.values()].sort((a, b) => (order.get(norm(a.criteria)) ?? 999) - (order.get(norm(b.criteria)) ?? 999));
     return { records, groups, total: groups.reduce((sum, group) => sum + group.amountCents, 0) / 100,
       period: detectPeriod(workbook, records, filename), filename, worksheet: sheet.name };
+  }
+
+  function accountNameTokens(value) {
+    const tokens = norm(value).normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim().split(/\s+/).filter(Boolean);
+    const titles = new Set(["md", "mohammad", "mohammed", "muhammad", "muhammed", "mohd", "mr", "mrs", "ms", "mst", "most", "mosammat"]);
+    while (tokens.length && titles.has(tokens[0])) tokens.shift();
+    return tokens.map(token => {
+      const collapsed = token.replace(/(.)\1+/gu, "$1");
+      return ["hosain", "hosen", "husain", "husein", "hosein", "hosan"].includes(collapsed) ? "hosain" : collapsed;
+    });
+  }
+  function oneNameEdit(a, b) {
+    if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++edits > 1) return false;
+      if (a.length >= b.length) i++;
+      if (b.length >= a.length) j++;
+    }
+    return edits + Number(i < a.length || j < b.length) <= 1;
+  }
+  function sameAccountName(employee, holder) {
+    let a = accountNameTokens(employee), b = accountNameTokens(holder);
+    if (!a.length || !b.length) return true;
+    if (a.join("") === b.join("")) return true;
+    if (a.length > b.length) [a, b] = [b, a];
+    const remaining = [...b], unmatched = []; let exact = 0;
+    for (const token of a) {
+      const at = remaining.indexOf(token);
+      if (at >= 0) { remaining.splice(at, 1); exact++; }
+      else unmatched.push(token);
+    }
+    // Preserve the sample's shortened names and ordinary spelling variants.
+    // A one-character slip needs another complete name token to agree.
+    return !unmatched.length || (exact > 0 && unmatched.length === 1 && remaining.some(token => oneNameEdit(unmatched[0], token)));
+  }
+  function accountApprovalRecords(data) {
+    const compare = (a, b) => text(a).localeCompare(text(b), "en", { sensitivity: "base", numeric: true });
+    return data.records.filter(row => row.amount > 0 && text(row.account?.holder) && !sameAccountName(row.name, row.account.holder))
+      .sort((a, b) => compare(a.account.rho, b.account.rho) || compare(a.account.zonal, b.account.zonal)
+        || compare(a.account.serial || a.rowNumber, b.account.serial || b.rowNumber));
   }
 
   function today(now = new Date()) {
@@ -346,14 +405,14 @@
     second.forEach((person, i) => draw(person, (A4[0] - 413) / 2 + 150 * i, 632, 46));
   }
 
-  function renderApproval(data, images, period, approval, totalPages) {
+  function renderApproval(data, images, period, approval, totalPages, annexureEnd = totalPages) {
     const first = tools.createPdfCanvas(); first.context.drawImage(images.first, 0, 0, ...A4);
     header(first.context, images.first, approval, totalPages);
     white(first.context, 35, 127, 527, 40);
     paragraph(first.context, [{ text: `Subject: Approval for Incentive Disbursement amount (Best Employee Award Program) of ${money(data.total)}/= BDT (${period.label}).`, bold: true }], { y: 131.1, size: 12, leading: 16.8, family: "sans", justify: false, underline: true });
     white(first.context, 35, 171, 527, 68);
     paragraph(first.context, [{ text: "Background:", bold: true }, { text: ` In accordance with the approved incentive policy (Best Employee Award Program) for motivating and strengthening the ongoing expansion initiatives of the Departments, the performance and eligibility for incentive disbursement for the month of ${period.label} have been reviewed, verified, and evaluated as per the approved guidelines and supporting details enclosed in Annexure.` }], { y: 173.8, leading: 15.85 });
-    monthlySummary(first.context, data, period, totalPages);
+    monthlySummary(first.context, data, period, annexureEnd);
     footer(first.context, 1, totalPages);
     const second = tools.createPdfCanvas(); second.context.drawImage(images.second, 0, 0, ...A4);
     header(second.context, images.first, approval, totalPages);
@@ -409,6 +468,78 @@
     });
   }
 
+  const ACCOUNT_PAGE = [841.889764, 595.275591];
+  const ACCOUNT_FONT = "approval";
+  const ACCOUNT_WIDTHS = [18, 49, 101, 40, 33, 42, 104, 95, 75, 55, 34, 23, 27];
+  const ACCOUNT_HEADERS = ["#", "RHO", "Zonal", "Criteria", "Outlet", "Emp. ID", "Employee Name", "A/C Holder Name", "A/C Number", "Bank", "BDT", "SL", "Month"];
+  function accountCriteria(value) {
+    if (norm(value) === "employee of the month") return "EOM";
+    return text(value).replace(/^Best\s+/i, "");
+  }
+  function planAccountApproval(data, context, period) {
+    const records = accountApprovalRecords(data);
+    if (!records.length) return [];
+    const pages = [[]]; let y = 76.8;
+    records.forEach((record, index) => {
+      const account = record.account;
+      const values = [index + 1, account.rho, account.zonal, accountCriteria(record.criteria), account.outlet, record.id, record.name,
+        account.holder, account.number, text(account.bank).replace(/_/g, " ").replace(/\bdbbl\b/gi, "DBBL"), money(record.amount), account.serial || record.rowNumber - 3, SHORT[period.month]];
+      const lines = Math.max(...values.map((value, column) => wrapped(context, value, ACCOUNT_WIDTHS[column] - 4, 7, false, ACCOUNT_FONT).length));
+      const height = Math.max(10.8, lines * 8 + 2.8);
+      if (y + height > 447 && pages.at(-1).length) { pages.push([]); y = 76.8; }
+      pages.at(-1).push({ record, values, y, height }); y += height;
+    });
+    if (y + 10.8 + 97 > 555) pages.push([]);
+    return pages;
+  }
+  function accountCell(context, value, x, y, width, height, { bold = false, dark = false, shade = false, align = "left" } = {}) {
+    context.save(); context.fillStyle = dark ? "#000" : shade ? "#eee" : "#fff"; context.fillRect(x, y, width, height);
+    context.strokeStyle = "#aaa"; context.lineWidth = .25; context.strokeRect(x, y, width, height);
+    const lines = wrapped(context, value, width - 4, 7, bold, ACCOUNT_FONT);
+    font(context, 7, bold, ACCOUNT_FONT); context.fillStyle = dark ? "#fff" : "#000"; context.textAlign = align; context.textBaseline = "alphabetic";
+    const left = align === "center" ? x + width / 2 : align === "right" ? x + width - 2 : x + 2;
+    lines.forEach((line, index) => context.fillText(line, left, y + (height - lines.length * 8) / 2 + 6.9 + index * 8));
+    context.restore();
+  }
+  function renderAccountApproval(plan, data, period, firstPage) {
+    const total = accountApprovalRecords(data).reduce((sum, row) => sum + cents(row.amount), 0) / 100;
+    return plan.map((items, pageIndex) => {
+      const page = tools.createPdfCanvas();
+      const scale = page.canvas.width / A4[0];
+      page.canvas.width = Math.round(ACCOUNT_PAGE[0] * scale); page.canvas.height = Math.round(ACCOUNT_PAGE[1] * scale);
+      const c = page.context; c.setTransform(scale, 0, 0, scale, 0, 0); c.textBaseline = "alphabetic";
+      white(c, 0, 0, ...ACCOUNT_PAGE);
+      const x = (ACCOUNT_PAGE[0] - 696) / 2;
+      write(c, `Best Employee Award - ${period.label}: Approval of Accounts for Disbursement`, 0, 30, 12, true, ACCOUNT_FONT, "center", ACCOUNT_PAGE[0]);
+      write(c, "For the award winners listed below, the bank account holder name does not match the employee name.", x, 44, 9, true, ACCOUNT_FONT);
+      write(c, "These accounts are submitted for review and approval of the award amounts shown for disbursement.", x, 56, 9, true, ACCOUNT_FONT);
+      let left = x;
+      ACCOUNT_HEADERS.forEach((value, index) => { accountCell(c, value, left, 66, ACCOUNT_WIDTHS[index], 10.8, { bold: true, dark: true, align: "center" }); left += ACCOUNT_WIDTHS[index]; });
+      for (const item of items) {
+        left = x;
+        item.values.forEach((value, index) => { accountCell(c, value, left, item.y, ACCOUNT_WIDTHS[index], item.height, { align: [0, 3, 4, 5, 11, 12].includes(index) ? "center" : index === 10 ? "right" : "left" }); left += ACCOUNT_WIDTHS[index]; });
+      }
+      if (pageIndex === plan.length - 1) {
+        const y = items.length ? items.at(-1).y + items.at(-1).height : 76.8;
+        left = x;
+        ACCOUNT_WIDTHS.forEach((width, index) => {
+          accountCell(c, index === 9 ? "Total" : index === 10 ? money(total) : "", left, y, width, 10.8, { bold: true, shade: true, align: index === 10 ? "right" : "left" });
+          left += width;
+        });
+        const people = [["Prepared by:", "Md. Aftab Ul Islam", "Sr. Executive, Operations"], ["Recommended by:", "Abu Naser", "Chief Business Officer"], ["Reviewed by:", "Rumana Jahan", "Head of HR"]];
+        people.forEach((person, index) => {
+          const center = ACCOUNT_PAGE[0] * (index * 2 + 1) / 6;
+          write(c, person[0], center - 120, y + 24.8, 9, true, ACCOUNT_FONT, "center", 240);
+          c.save(); c.strokeStyle = "#555"; c.lineWidth = .5; c.beginPath(); c.moveTo(center - 99, y + 75.8); c.lineTo(center + 99, y + 75.8); c.stroke(); c.restore();
+          write(c, person[1], center - 120, y + 85.8, 9, true, ACCOUNT_FONT, "center", 240);
+          write(c, person[2], center - 120, y + 97.8, 9, true, ACCOUNT_FONT, "center", 240);
+        });
+      }
+      write(c, `Page ${firstPage + pageIndex}`, ACCOUNT_PAGE[0] - 100, ACCOUNT_PAGE[1] - 22, 7, false, ACCOUNT_FONT, "right", 78);
+      return { ...page, size: ACCOUNT_PAGE };
+    });
+  }
+
   async function ensureFonts() {
     if (document.fonts) await Promise.all([document.fonts.load('400 12px "AwardSerif"'), document.fonts.load('700 12px "AwardSerif"'), document.fonts.load('400 12px "AwardSans"'), document.fonts.load('700 12px "AwardSans"'), document.fonts.load('400 12px "ApprovalSans"'), document.fonts.load('700 12px "ApprovalSans"')]);
   }
@@ -427,12 +558,15 @@
       aftab: await tools.bytesToCanvasImage(aftabBytes),
       saiful: await tools.bytesToCanvasImage(saifulBytes),
     };
-    const plan = planAnnexure(data, tools.createPdfCanvas().context), total = plan.length + 2;
-    const pages = [...renderApproval(data, images, period, approval, total), ...renderAnnexure(plan, images.first, approval, period, total)];
+    const context = tools.createPdfCanvas().context;
+    const plan = planAnnexure(data, context), annexureEnd = plan.length + 2;
+    const accounts = planAccountApproval(data, context, period), total = annexureEnd + accounts.length;
+    const pages = [...renderApproval(data, images, period, approval, total, annexureEnd), ...renderAnnexure(plan, images.first, approval, period, total), ...renderAccountApproval(accounts, data, period, annexureEnd + 1)];
     const pdf = await window.PDFLib.PDFDocument.create();
     for (const item of pages) {
       const png = await pdf.embedPng(await tools.canvasPngBytes(item.canvas));
-      pdf.addPage(A4).drawImage(png, { x: 0, y: 0, width: A4[0], height: A4[1] });
+      const size = item.size || A4;
+      pdf.addPage(size).drawImage(png, { x: 0, y: 0, width: size[0], height: size[1] });
     }
     pdf.setTitle(`Best Employee Award Approval - ${period.label}`);
     pdf.setSubject("Best Employee Award incentive disbursement approval and criteria-wise annexure");
@@ -502,5 +636,5 @@
     finally { busy(false); }
   });
   selectMode("opening");
-  window.__bestEmployeeDashboard = Object.freeze({ extractData, detectPeriod, buildPdf, planAnnexure, handleFile, amountWords, today, headers: HEADERS });
+  window.__bestEmployeeDashboard = Object.freeze({ extractData, detectPeriod, buildPdf, planAnnexure, handleFile, amountWords, today, headers: HEADERS, accountApprovalRecords, sameAccountName, planAccountApproval });
 })();
