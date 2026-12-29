@@ -447,7 +447,7 @@
     return pages;
   }
 
-  function renderAnnexure(plan, image, approval, period, totalPages, firstPage = 3) {
+  function renderAnnexure(plan, image, approval, period, totalPages, firstPage = 3, checkedSignature) {
     return plan.map((items, pageIndex) => {
       const page = tools.createPdfCanvas(), c = page.context;
       header(c, image, approval, totalPages);
@@ -464,7 +464,9 @@
           cell(c, money(item.amount), 496.1, item.y, 64, item.height, { size: 8.2, bold: true, align: "right" });
         }
       }
-      footer(c, pageIndex + firstPage, totalPages); return page;
+      footer(c, pageIndex + firstPage, totalPages);
+      c.drawImage(checkedSignature, 36.1, 794, 80, 80 * checkedSignature.height / checkedSignature.width);
+      return page;
     });
   }
 
@@ -546,22 +548,24 @@
   async function buildPdf(data, options = {}) {
     const period = periodParts(options.period || data.period), approval = today(options.now);
     await ensureFonts();
-    const [firstBytes, secondBytes, aftabBytes, saifulBytes] = await Promise.all([
+    const [firstBytes, secondBytes, aftabBytes, saifulBytes, checkedBytes] = await Promise.all([
       tools.assetBytes("assets/best-employee-template-page-1.png"),
       tools.assetBytes("assets/best-employee-template-page-2.png"),
       tools.assetBytes("assets/best-employee-aftab-signature.png"),
       tools.assetBytes("assets/best-employee-saiful-signature.png"),
+      tools.assetBytes("assets/best-employee-annexure-signature.png"),
     ]);
     const images = {
       first: await tools.bytesToCanvasImage(firstBytes),
       second: await tools.bytesToCanvasImage(secondBytes),
       aftab: await tools.bytesToCanvasImage(aftabBytes),
       saiful: await tools.bytesToCanvasImage(saifulBytes),
+      checked: await tools.bytesToCanvasImage(checkedBytes),
     };
     const context = tools.createPdfCanvas().context;
     const plan = planAnnexure(data, context), accounts = planAccountApproval(data, context, period);
     const annexureStart = 3 + accounts.length, total = plan.length + annexureStart - 1;
-    const pages = [...renderApproval(data, images, period, approval, total, annexureStart), ...renderAccountApproval(accounts, data, period, 3), ...renderAnnexure(plan, images.first, approval, period, total, annexureStart)];
+    const pages = [...renderApproval(data, images, period, approval, total, annexureStart), ...renderAccountApproval(accounts, data, period, 3), ...renderAnnexure(plan, images.first, approval, period, total, annexureStart, images.checked)];
     const pdf = await window.PDFLib.PDFDocument.create();
     for (const item of pages) {
       const png = await pdf.embedPng(await tools.canvasPngBytes(item.canvas));
