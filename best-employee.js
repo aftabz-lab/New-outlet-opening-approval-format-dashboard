@@ -312,7 +312,7 @@
   }
   function footer(context, number, total) { white(context, 35, 800, 527, 40); write(context, `Page ${number} of ${total}`, 440, 815.3, 12, false, "serif", "right", 120); }
 
-  function monthlySummary(context, data, period, totalPages) {
+  function monthlySummary(context, data, period, totalPages, annexureStart = 3) {
     white(context, 35, 422, 527, 348);
     const found = new Map(data.groups.map(group => [norm(group.criteria), group]));
     const entries = CRITERIA.map(([criteria, note]) => ({ criteria, note, count: found.get(norm(criteria))?.records.length || 0, amount: (found.get(norm(criteria))?.amountCents || 0) / 100 }));
@@ -344,7 +344,7 @@
     y += 2.5;
     y = paragraph(context, [{ text: `Total ${SHORT[period.month]}-${String(period.year).slice(2)} Amount: BDT ${money(data.total)}`, bold: true }, { text: ` (${amountWords(data.total)})` }], { y, justify: false }) + 6;
     y = paragraph(context, [{ text: "Outlet Operating Procedure:", bold: true }], { y, justify: false });
-    paragraph(context, [{ text: `To ensure transparency & fairness there are there are some KPI’s has been set for this Award program which attached in annexure page - 3 to ${totalPages}.` }], { y });
+    paragraph(context, [{ text: `To ensure transparency & fairness there are there are some KPI’s has been set for this Award program which attached in annexure page - ${annexureStart} to ${totalPages}.` }], { y });
   }
 
   function eligibilityCriteria(context) {
@@ -405,14 +405,14 @@
     second.forEach((person, i) => draw(person, (A4[0] - 413) / 2 + 150 * i, 632, 46));
   }
 
-  function renderApproval(data, images, period, approval, totalPages, annexureEnd = totalPages) {
+  function renderApproval(data, images, period, approval, totalPages, annexureStart = 3) {
     const first = tools.createPdfCanvas(); first.context.drawImage(images.first, 0, 0, ...A4);
     header(first.context, images.first, approval, totalPages);
     white(first.context, 35, 127, 527, 40);
     paragraph(first.context, [{ text: `Subject: Approval for Incentive Disbursement amount (Best Employee Award Program) of ${money(data.total)}/= BDT (${period.label}).`, bold: true }], { y: 131.1, size: 12, leading: 16.8, family: "sans", justify: false, underline: true });
     white(first.context, 35, 171, 527, 68);
     paragraph(first.context, [{ text: "Background:", bold: true }, { text: ` In accordance with the approved incentive policy (Best Employee Award Program) for motivating and strengthening the ongoing expansion initiatives of the Departments, the performance and eligibility for incentive disbursement for the month of ${period.label} have been reviewed, verified, and evaluated as per the approved guidelines and supporting details enclosed in Annexure.` }], { y: 173.8, leading: 15.85 });
-    monthlySummary(first.context, data, period, annexureEnd);
+    monthlySummary(first.context, data, period, totalPages, annexureStart);
     footer(first.context, 1, totalPages);
     const second = tools.createPdfCanvas(); second.context.drawImage(images.second, 0, 0, ...A4);
     header(second.context, images.first, approval, totalPages);
@@ -447,7 +447,7 @@
     return pages;
   }
 
-  function renderAnnexure(plan, image, approval, period, totalPages) {
+  function renderAnnexure(plan, image, approval, period, totalPages, firstPage = 3) {
     return plan.map((items, pageIndex) => {
       const page = tools.createPdfCanvas(), c = page.context;
       header(c, image, approval, totalPages);
@@ -464,7 +464,7 @@
           cell(c, money(item.amount), 496.1, item.y, 64, item.height, { size: 8.2, bold: true, align: "right" });
         }
       }
-      footer(c, pageIndex + 3, totalPages); return page;
+      footer(c, pageIndex + firstPage, totalPages); return page;
     });
   }
 
@@ -559,9 +559,9 @@
       saiful: await tools.bytesToCanvasImage(saifulBytes),
     };
     const context = tools.createPdfCanvas().context;
-    const plan = planAnnexure(data, context), annexureEnd = plan.length + 2;
-    const accounts = planAccountApproval(data, context, period), total = annexureEnd + accounts.length;
-    const pages = [...renderApproval(data, images, period, approval, total, annexureEnd), ...renderAnnexure(plan, images.first, approval, period, total), ...renderAccountApproval(accounts, data, period, annexureEnd + 1)];
+    const plan = planAnnexure(data, context), accounts = planAccountApproval(data, context, period);
+    const annexureStart = 3 + accounts.length, total = plan.length + annexureStart - 1;
+    const pages = [...renderApproval(data, images, period, approval, total, annexureStart), ...renderAccountApproval(accounts, data, period, 3), ...renderAnnexure(plan, images.first, approval, period, total, annexureStart)];
     const pdf = await window.PDFLib.PDFDocument.create();
     for (const item of pages) {
       const png = await pdf.embedPng(await tools.canvasPngBytes(item.canvas));
