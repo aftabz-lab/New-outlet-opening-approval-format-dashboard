@@ -503,7 +503,7 @@
     lines.forEach((line, index) => context.fillText(line, left, y + (height - lines.length * 8) / 2 + 6.9 + index * 8));
     context.restore();
   }
-  function renderAccountApproval(plan, data, period, firstPage) {
+  function renderAccountApproval(plan, data, period, firstPage, aftabSignature) {
     const total = accountApprovalRecords(data).reduce((sum, row) => sum + cents(row.amount), 0) / 100;
     return plan.map((items, pageIndex) => {
       const page = tools.createPdfCanvas();
@@ -532,6 +532,10 @@
         people.forEach((person, index) => {
           const center = ACCOUNT_PAGE[0] * (index * 2 + 1) / 6;
           write(c, person[0], center - 120, y + 24.8, 9, true, ACCOUNT_FONT, "center", 240);
+          if (index === 0) {
+            const inkWidth = 109, inkHeight = inkWidth * 745 / 2176;
+            c.drawImage(aftabSignature, 398, 325, 2176, 745, center - inkWidth / 2, y + 74.3 - inkHeight, inkWidth, inkHeight);
+          }
           c.save(); c.strokeStyle = "#555"; c.lineWidth = .5; c.beginPath(); c.moveTo(center - 99, y + 75.8); c.lineTo(center + 99, y + 75.8); c.stroke(); c.restore();
           write(c, person[1], center - 120, y + 85.8, 9, true, ACCOUNT_FONT, "center", 240);
           write(c, person[2], center - 120, y + 97.8, 9, true, ACCOUNT_FONT, "center", 240);
@@ -565,7 +569,7 @@
     const context = tools.createPdfCanvas().context;
     const plan = planAnnexure(data, context), accounts = planAccountApproval(data, context, period);
     const annexureStart = 3 + accounts.length, total = plan.length + annexureStart - 1;
-    const pages = [...renderApproval(data, images, period, approval, total, annexureStart), ...renderAccountApproval(accounts, data, period, 3), ...renderAnnexure(plan, images.first, approval, period, total, annexureStart, images.checked)];
+    const pages = [...renderApproval(data, images, period, approval, total, annexureStart), ...renderAccountApproval(accounts, data, period, 3, images.aftab), ...renderAnnexure(plan, images.first, approval, period, total, annexureStart, images.checked)];
     const pdf = await window.PDFLib.PDFDocument.create();
     for (const item of pages) {
       const png = await pdf.embedPng(await tools.canvasPngBytes(item.canvas));
